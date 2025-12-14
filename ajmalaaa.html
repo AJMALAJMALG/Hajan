@@ -1,0 +1,301 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Talking Humanoid (Mobile)</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--accent:#60a5fa;--muted:#94a3b8}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;color:#e6eef8;background:linear-gradient(180deg,#071023 0%, #081424 100%)}
+    .wrap{max-width:900px;margin:18px auto;padding:16px}
+    .card{background:rgba(255,255,255,0.03);backdrop-filter:blur(6px);border-radius:14px;padding:14px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    h1{font-size:18px;margin:6px 0 10px;color:var(--accent)}/* Humanoid display */
+.stage{display:flex;gap:12px;align-items:center}
+.avatar{width:320px;height:360px;background:linear-gradient(180deg,#0b1b2b,#071226);border-radius:14px;padding:18px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start}
+.head{width:220px;height:220px;border-radius:110px;background:radial-gradient(circle at 30% 25%, #e9f7ff 0%, #cfeafc 15%, #b7d6ee 28%, #8fb7d6 50%, #4b8199 100%);position:relative;box-shadow:inset -6px -6px 20px rgba(255,255,255,0.06)}
+.eye{position:absolute;top:76px;width:34px;height:34px;border-radius:50%;background:#061728;box-shadow:inset -4px -4px 8px rgba(255,255,255,0.04);}
+.eye.left{left:58px}
+.eye.right{right:58px}
+.pupil{width:14px;height:14px;border-radius:50%;background:#fff;position:absolute;left:10px;top:10px;transform-origin:7px 7px;transition:transform .12s linear}
+.mouth{position:absolute;left:50%;transform:translateX(-50%);bottom:48px;width:120px;height:40px;border-radius:40px;background:rgba(0,0,0,0.12);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lip{width:80%;height:18px;border-radius:18px;background:#ffe6e6;transform-origin:center;transition:height .08s linear}
+
+/* body */
+.torso{margin-top:12px;width:260px;height:90px;background:linear-gradient(180deg,#042233,#071b28);border-radius:14px;display:flex;align-items:center;justify-content:center}
+
+/* controls */
+.controls{flex:1}
+.buttons{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+button{background:var(--accent);color:#04212f;border:none;padding:10px 12px;border-radius:10px;font-weight:600}
+button.secondary{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:600}
+.log{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;height:200px;overflow:auto;color:#dbeafe}
+.inputRow{display:flex;gap:8px;margin-top:10px}
+input[type=text]{flex:1;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:#e6eef8}
+
+/* small */
+.small{font-size:13px;color:var(--muted)}
+.status{margin-top:8px;font-size:13px;color:#9fb3d8}
+
+/* responsive */
+@media(max-width:720px){.stage{flex-direction:column;align-items:center}.avatar{width:280px}}
+
+  </style>
+</head>
+<body>
+  <div class="wrap card">
+    <h1>Full Talking Humanoid (Mobile)</h1>
+    <div class="stage">
+      <div class="avatar">
+        <div class="head" id="head">
+          <div class="eye left"><div class="pupil" id="pupilL"></div></div>
+          <div class="eye right"><div class="pupil" id="pupilR"></div></div>
+          <div class="mouth"><div class="lip" id="lip"></div></div>
+        </div>
+        <div class="torso"></div>
+      </div><div class="controls">
+    <div class="buttons">
+      <button id="startListen">Start Listening</button>
+      <button id="stopListen" class="secondary">Stop Listening</button>
+      <button id="speakBtn">Speak (Type)</button>
+      <button id="resetBtn" class="secondary">Reset</button>
+    </div>
+    <div class="small">Tip: Allow microphone and use Chrome in Android. For best TTS, use system voices.</div>
+
+    <div class="log" id="log"></div>
+
+    <div class="inputRow">
+      <input id="textInput" type="text" placeholder="Type message and press Speak" />
+      <button id="sendText">Speak</button>
+    </div>
+    <div class="status" id="status">Status: idle</div>
+  </div>
+</div>
+
+  </div>  <script>
+    // --- Basic avatar animation helpers ---
+    const pupilL = document.getElementById('pupilL');
+    const pupilR = document.getElementById('pupilR');
+    const lip = document.getElementById('lip');
+    const head = document.getElementById('head');
+    const logEl = document.getElementById('log');
+    const statusEl = document.getElementById('status');
+
+    function log(msg){
+      const d = document.createElement('div'); d.innerText = msg; logEl.appendChild(d); logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    // tiny random blink
+    setInterval(()=>{
+      head.style.transition='transform 0.28s ease';
+      head.style.transform = 'translateY(0px)';
+      if(Math.random() < 0.22){ // blink effect via scaleY
+        head.style.transform = 'translateY(0px) scaleY(0.995)';
+        setTimeout(()=> head.style.transform = 'translateY(0px) scaleY(1)', 160);
+      }
+    },900);
+
+    // mouth movement (called during speaking)
+    function mouthMove(level){ // level 0..1
+      const h = 10 + Math.max(0, Math.min(1, level)) * 26; // 10..36
+      lip.style.height = h+'px';
+    }
+
+    // pupil follow point (x,y in 0..1 range)
+    function gazeAt(x,y){
+      const tx = (x-0.5)*6; // small movement
+      const ty = (y-0.5)*6;
+      pupilL.style.transform = `translate(${tx}px,${ty}px)`;
+      pupilR.style.transform = `translate(${tx}px,${ty}px)`;
+    }
+
+    // --- Speech Synthesis (TTS) ---
+    const synth = window.speechSynthesis;
+    function speakText(text, onend){
+      if(!synth) { log('TTS not supported'); onend && onend(); return; }
+      const utter = new SpeechSynthesisUtterance(text);
+      // choose a friendly voice if available (mobile may have limited set)
+      const voices = synth.getVoices();
+      if(voices && voices.length){
+        // prefer voices with 'en' or 'Google' in name on Android
+        let v = voices.find(v=>/Google|en-US|en_UK|English/i.test(v.name)) || voices[0];
+        utter.voice = v;
+      }
+      utter.onstart = ()=>{ statusEl.innerText = 'Status: speaking'; log('Robot: ' + text); startSpeakingAnimation(); }
+      utter.onend = ()=>{ statusEl.innerText = 'Status: idle'; stopSpeakingAnimation(); onend && onend(); }
+      utter.onerror = (e)=>{ log('TTS error: '+e.message); statusEl.innerText = 'Status: error'; onend && onend(); }
+      synth.cancel(); // stop previous
+      synth.speak(utter);
+    }
+
+    // animate mouth while speaking
+    let speakingAnimId = null;
+    function startSpeakingAnimation(){
+      let t = 0;
+      if(speakingAnimId) cancelAnimationFrame(speakingAnimId);
+      function f(){
+        const level = (Math.sin(t*0.8) + 1)/2; mouthMove(level); t += 0.35; speakingAnimId = requestAnimationFrame(f);
+      }
+      f();
+    }
+    function stopSpeakingAnimation(){ if(speakingAnimId) cancelAnimationFrame(speakingAnimId); mouthMove(0); speakingAnimId = null }
+
+    // --- Simple offline chatbot logic ---
+    function simpleReply(message){
+      const m = message.toLowerCase();
+      if(/assalam|salaam|سلام|hello|hi/.test(m)) return 'وعلیکم السلام! میں آپ کی مدد کے لیے یہاں ہوں۔ آپ کیا پوچھنا چاہتے ہیں؟';
+      if(/naam|kya naam|what is your name/.test(m)) return 'میرا نام روبو دوست ہے۔ آپ کا نام کیا ہے؟';
+      if(/age|umar/.test(m)) return 'میں ایک مصنوعی ربوٹ ہوں، میری عمر کمپیوٹر کی رفتار کی طرح ہے!';
+      if(/kya kar sakte|kya kar sakta/.test(m)) return 'میں بات کر سکتا ہوں، آپ کی آواز سن سکتا ہوں، اور سکرین پر حرکت دکھا سکتا ہوں۔';
+      if(/bye|khuda hafiz|خدا حافظ/.test(m)) return 'خدا حافظ! پھر ملیں گے۔';
+      // math simple
+      let numMatch = m.match(/(\d+)\s*\+\s*(\d+)/);
+      if(numMatch) return String(parseInt(numMatch[1]) + parseInt(numMatch[2]));
+      // fallback small set
+      const fallback = [
+        'زبردست سوال! اس کا جواب دینے کی کوشش کرتا ہوں۔',
+        'اچھا، مزید بتائیں۔',
+        'معاف کریں، مجھے سمجھ نہیں آیا۔ کیا آپ دوبارہ کہہ سکتے ہیں؟'
+      ];
+      return fallback[Math.floor(Math.random()*fallback.length)];
+    }
+
+    // --- Speech Recognition (listening) ---
+    let recognition = null;
+    let listening = false;
+    function initRecognition(){
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if(!SpeechRecognition){ log('Speech Recognition not supported in this browser.'); return null; }
+      const r = new SpeechRecognition();
+      r.lang = 'ur-PK'; // try Urdu (Pakistan) first; browser may fall back
+      r.interimResults = false;
+      r.maxAlternatives = 1;
+      r.onstart = ()=>{ listening = true; statusEl.innerText='Status: listening'; log('Listening...'); }
+      r.onresult = (ev)=>{
+        const txt = ev.results[0][0].transcript; log('You: '+txt);
+        // move pupils towards center when listening
+        gazeAt(0.5,0.48);
+        processUserMessage(txt);
+      }
+      r.onend = ()=>{ listening = false; statusEl.innerText='Status: idle'; log('Stopped listening'); }
+      r.onerror = (e)=>{ log('Recognition error: '+ e.error); statusEl.innerText='Status: error'; }
+      return r;
+    }
+
+    function startListening(){ if(!recognition) recognition = initRecognition(); if(!recognition) return; try{ recognition.start(); }catch(e){ log('Could not start recognition: '+e.message) } }
+    function stopListening(){ if(recognition){ try{ recognition.stop(); }catch(e){} } }
+
+    // process user message and reply
+    function processUserMessage(text){
+      // small UI reaction
+      gazeAt(Math.random()*0.6+0.2, Math.random()*0.6+0.2);
+      statusEl.innerText = 'Status: processing';
+
+      // get reply (offline simple)
+      const reply = simpleReply(text);
+      // add slight delay to simulate thinking
+      setTimeout(()=>{ speakText(reply); }, 450);
+    }
+
+    // --- UI wiring ---
+    document.getElementById('startListen').addEventListener('click', ()=>{ startListening(); });
+    document.getElementById('stopListen').addEventListener('click', ()=>{ stopListening(); });
+    document.getElementById('resetBtn').addEventListener('click', ()=>{ logEl.innerHTML=''; statusEl.innerText='Status: idle'; synth.cancel(); stopListening(); });
+    document.getElementById('speakBtn').addEventListener('click', ()=>{ const txt = document.getElementById('textInput').value.trim(); if(txt) { log('You: '+txt); speakText(txt, ()=>{ const reply = simpleReply(txt); setTimeout(()=>speakText(reply),300); } ) } });
+    document.getElementById('sendText').addEventListener('click', ()=>{ document.getElementById('speakBtn').click(); });
+
+    // show initial greeting
+    window.addEventListener('load', ()=>{
+      log('System ready — open microphone when prompted.');
+      setTimeout(()=>{ const greet='Assalamualaikum! میں آپ کا موبائل ربوٹ ہوں۔ آپ مجھ سے بات کریں۔'; log('Robot: '+greet); speakText(greet); },600);
+      // try to populate voices
+      if(synth) synth.onvoiceschanged = ()=>{};
+    });
+
+    // small touch: while TTS speaking, move pupils randomly
+    setInterval(()=>{ if(speakingAnimId){ gazeAt(Math.random()*0.6+0.2, Math.random()*0.5+0.25); } }, 300);
+
+    // expose some helpers for debugging
+    window._robot = {speakText, startListening, stopListening, processUserMessage, log};
+  </script></body>
+</html><!-- =====================
+  ADDITION: Make mobile the robot's BRAIN
+  Instructions + Camera + Face Detection (BlazeFace via TensorFlow.js)
+  Paste this section at the end of the HTML file (already appended here).
+  This will: access camera, detect face position, move pupils toward face,
+  and call `processUserMessage('I see you')` when a face appears.
+===================== --><!-- Camera + BlazeFace --><script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script><script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.9/dist/blazeface.min.js"></script><script>
+  // --- camera elements ---
+  const videoEl = document.createElement('video');
+  videoEl.setAttribute('playsinline',''); videoEl.style.display='none';
+  document.body.appendChild(videoEl);
+
+  let model = null; let detecting=false;
+
+  async function startCameraAndModel(){
+    try{
+      statusEl.innerText = 'Status: initializing camera';
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}, audio:false});
+      videoEl.srcObject = stream; await videoEl.play();
+      statusEl.innerText = 'Status: loading model';
+      model = await blazeface.load();
+      statusEl.innerText = 'Status: ready (camera + model)';
+      detectLoop();
+    }catch(e){ log('Camera/model error: '+e.message); statusEl.innerText='Status: camera error'; }
+  }
+
+  async function detectLoop(){
+    if(!model) return; detecting=true;
+    const w = videoEl.videoWidth, h = videoEl.videoHeight;
+    if(w===0 || h===0){ requestAnimationFrame(detectLoop); return; }
+    const returnTensors = false; // get coords
+    try{
+      const predictions = await model.estimateFaces(videoEl, returnTensors);
+      if(predictions && predictions.length>0){
+        // pick first face
+        const p = predictions[0];
+        // p.topLeft and p.bottomRight are [x,y]
+        const [x1,y1] = p.topLeft; const [x2,y2] = p.bottomRight;
+        const cx = (x1+x2)/2, cy = (y1+y2)/2;
+        // normalize to 0..1 (video coord)
+        const nx = cx / w; const ny = cy / h;
+        // move pupils toward face (invert y for visual feel)
+        gazeAt(nx, ny);
+        // if face newly seen, say hi
+        if(!window._faceSeen){ window._faceSeen = true; log('Face detected'); processUserMessage('میں آپ کو دیکھ سکتا ہوں'); }
+      } else {
+        // no face
+        gazeAt(0.5,0.5);
+        window._faceSeen = false;
+      }
+    }catch(e){ log('Detect error: '+e.message); }
+    setTimeout(detectLoop, 120); // ~8 fps — mobile friendly
+  }
+
+  // expose start function to UI
+  const camBtn = document.createElement('button'); camBtn.innerText='Start Camera Brain'; camBtn.style.margin='8px';
+  camBtn.onclick = ()=>{ startCameraAndModel(); camBtn.disabled=true; };
+  document.querySelector('.buttons').appendChild(camBtn);
+
+  // also allow stopping camera
+  const stopCamBtn = document.createElement('button'); stopCamBtn.innerText='Stop Camera'; stopCamBtn.className='secondary'; stopCamBtn.style.margin='8px';
+  stopCamBtn.onclick = ()=>{ const s = videoEl.srcObject; if(s){ s.getTracks().forEach(t=>t.stop()); videoEl.srcObject=null; model=null; statusEl.innerText='Status: camera stopped'; camBtn.disabled=false; } };
+  document.querySelector('.buttons').appendChild(stopCamBtn);
+
+  // optional: use device orientation to tilt head
+  if(window.DeviceOrientationEvent){
+    window.addEventListener('deviceorientation', e=>{
+      // gamma left-right, beta front-back
+      const gx = e.gamma || 0; const gy = e.beta || 0;
+      // normalize roughly to 0..1
+      const nx = 0.5 + (gx/90)/2; const ny = 0.5 + (gy/90)/3;
+      gazeAt(Math.min(1,Math.max(0,nx)), Math.min(1,Math.max(0,ny)));
+    });
+  }
+
+</script><!-- Notes:
+ - BlazeFace CDN versions may change; if model fails to load, update CDN URLs.
+ - This runs fully on device (no server). It uses about ~8 FPS to be mobile-friendly.
+ - If you later want more accurate face-landmarks or emotions, we can add facemesh or face-api.js.
+ - To connect to ChatGPT API for smarter replies, we will add a server-side proxy or ask you to paste an API key (not recommended to keep in client JS).
+-->
